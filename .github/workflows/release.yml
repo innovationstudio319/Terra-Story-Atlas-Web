@@ -1,0 +1,100 @@
+name: Publish website and Windows release
+on:
+  push:
+    branches: [main]
+    paths: ['site/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: atlas-publication
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check signed stable manifest and content
+        id: build
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import {verify,createHash} from 'node:crypto';
+          import {brotliDecompressSync} from 'node:zlib';
+          import assert from 'node:assert/strict';
+          const key='-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAvtYQGr4rnd4C6HgAFjPmRdBRLFqGZb6Zb8/vkWy1TGw=\n-----END PUBLIC KEY-----\n';
+          const {payload,signature}=JSON.parse(fs.readFileSync('site/updates/stable.json','utf8'));
+          const body=Buffer.from(payload,'base64');
+          assert(verify(null,body,key,Buffer.from(signature,'base64')));
+          const m=JSON.parse(body);
+          assert.equal(m.product,'terra-story-atlas');
+          assert.equal(m.channel,'stable');
+          assert.match(m.tag,/^v[0-9]+\.[0-9]+\.[0-9]+$/);
+          assert.match(m.executable.commit,/^[a-f0-9]{40}$/);
+          assert.match(m.executable.sha256,/^[a-f0-9]{64}$/);
+          const digest=data=>createHash('sha256').update(data).digest('hex');
+          for(const f of m.files){
+            assert.match(f.packedHash,/^[a-f0-9]{64}$/);
+            const data=fs.readFileSync('site/updates/objects/'+f.packedHash+'.bin');
+            assert.equal(digest(data),f.packedHash);
+            assert.equal(digest(brotliDecompressSync(data,{maxOutputLength:f.size})),f.sha256);
+          }
+          assert.equal(digest(JSON.stringify(m.files.map(f=>[f.name,f.size,f.sha256]))),m.web);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT,'tag='+m.tag+'\ncommit='+m.executable.commit+'\nsha='+m.executable.sha256+'\n');
+          NODE
+      - name: Fetch matching Windows binary
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.build.outputs.commit }}
+          path: native
+          persist-credentials: false
+      - name: Verify binary and create versioned release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.build.outputs.tag }}
+          SHA: ${{ steps.build.outputs.sha }}
+        run: |
+          set -euo pipefail
+          cp native/Terra-Story-Atlas.exe .
+          printf '%s  Terra-Story-Atlas.exe\n' "$SHA" > Terra-Story-Atlas.exe.sha256
+          sha256sum -c Terra-Story-Atlas.exe.sha256
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [ "$head" != "$GITHUB_SHA" ]; then echo 'A newer publication is pending.'; exit 1; fi
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release download "$TAG" -D verify -p Terra-Story-Atlas.exe -p stable.json --repo "$GITHUB_REPOSITORY"
+            cmp verify/Terra-Story-Atlas.exe Terra-Story-Atlas.exe
+            cmp verify/stable.json site/updates/stable.json
+          else
+            gh release create "$TAG" Terra-Story-Atlas.exe Terra-Story-Atlas.exe.sha256 site/updates/stable.json \
+              --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+              --title "泰拉剧情导航 $TAG" \
+              --notes "Windows x64 单文件版。下载 Terra-Story-Atlas.exe 后直接运行。已使用支持自动更新的版本时，也可在程序内检查更新。"
+          fi
+      - name: Prepare Pages deployment
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+  deploy:
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+      contents: read
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
