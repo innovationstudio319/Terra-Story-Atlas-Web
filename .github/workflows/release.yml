@@ -104,3 +104,27 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      - name: Refresh cached branch manifest after Pages is live
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          path='innovationstudio319/Terra-Story-Atlas-Web@main/site/updates/stable.json'
+          site='https://innovationstudio319.github.io/Terra-Story-Atlas-Web/updates/stable.json'
+          cdn="https://cdn.jsdelivr.net/gh/$path"
+          origin='https://raw.githubusercontent.com/innovationstudio319/Terra-Story-Atlas-Web/main/site/updates/stable.json'
+          get() { curl --fail --silent --show-error --max-time 18 "$1" -o "$2"; }
+          get "$site?deployment=$GITHUB_SHA" live
+          if get "$cdn" mirror && cmp -s live mirror; then
+            echo 'CDN is current.'
+            exit 0
+          fi
+          get "$origin" raw
+          if ! cmp -s live raw; then
+            echo '::warning::Raw and Pages have not yet converged. Leave the signed mirror in place.'
+            exit 0
+          fi
+          get "https://purge.jsdelivr.net/gh/$path" purge
+          jq '{status,paths}' purge
+          if ! get "$cdn" mirror || ! cmp -s live mirror; then
+            echo '::warning::Edge caches are still refreshing. Clients select the newest signed manifest across all sources.'
+          fi
