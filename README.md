@@ -8,6 +8,7 @@
 
 - 网页版首次加载需要联网。浏览器成功缓存网页后，网络中断时也能使用目录、前置检查和进度记录。视频和漫画等外部链接仍需联网。
 - Windows x64 用户可直接运行 `Terra-Story-Atlas.exe`。下载更新不影响当前阅读，准备好后点击「重启更新」。可在右上角手动检查更新。
+- 如果 Releases 下载不畅，可以使用 [Pages 备用下载](https://innovationstudio319.github.io/Terra-Story-Atlas-Web/downloads/Terra-Story-Atlas.exe) 和 [配套 SHA-256 校验文件](https://innovationstudio319.github.io/Terra-Story-Atlas-Web/downloads/Terra-Story-Atlas.exe.sha256)。
 - v34 或更早版本需要手动下载一次。先在旧版点「结束运行」，再双击新文件。
 
 ## 观看进度

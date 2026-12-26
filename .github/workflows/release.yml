@@ -79,6 +79,12 @@ jobs:
               --title "泰拉剧情导航 $TAG" \
               --notes "Windows x64 单文件版。下载 Terra-Story-Atlas.exe 后直接运行。已使用支持自动更新的版本时，也可在程序内检查更新。"
           fi
+      - name: Stage the verified Windows fallback for Pages
+        run: |
+          set -euo pipefail
+          mkdir -p site/downloads
+          cp Terra-Story-Atlas.exe Terra-Story-Atlas.exe.sha256 site/downloads/
+          (cd site/downloads && sha256sum -c Terra-Story-Atlas.exe.sha256)
       - name: Prepare Pages deployment
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
